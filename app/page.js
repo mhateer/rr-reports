@@ -13,7 +13,12 @@ export default async function Page() {
     if (role) rows = await getRows();
   } catch (e) {
     console.error(e);
-    return <main className="page"><h1>RR by Mahateer</h1><p>The records can’t be opened right now. Try again in a minute. If you run this site, the reason is in the Vercel logs.</p></main>;
+    return (
+      <main className="page status-page">
+        <h1>RR by Mahateer</h1>
+        <p>The records can’t be opened right now. Try again in a minute. If you run this site, the reason is in the Vercel logs.</p>
+      </main>
+    );
   }
   if (!role) return <Home />;
   const whatsapp = (process.env.WHATSAPP_NUMBER || '923041276970').replace(/\D/g, '');
