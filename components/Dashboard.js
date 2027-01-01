@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Rosette from './Rosette';
 import { Calendar, Kpis, PendingAging, Receivers, StageDonut, StagePipeline, Steps, Trend } from './Charts';
 import { REPORT_STAGES, STAGES, isPending, show, showMonth, stageKeyOf, stageMeta, todayPK } from '../lib/dates';
-import { average, deliveryDays, filterRows, headlineCounts, inPeriod, monthsOf, n, pendingAges, periodMonth, stageCounts } from '../lib/report';
+import { filterRows, headlineCounts, inPeriod, monthsOf, n, pendingAges, periodMonth, stageCounts } from '../lib/report';
 
 export async function lock() {
   await fetch('/api/login', { method: 'DELETE' }).catch(() => {});
@@ -143,8 +143,6 @@ export function Report({ rows, whatsapp, admin }) {
       return true;
     });
   }, [rows, focus, stage, period, today]);
-  const full = deliveryDays(rows);
-  const avg = average(full);
   const aging = pendingAges(rows);
 
   function pickStage(next) {
@@ -165,7 +163,6 @@ export function Report({ rows, whatsapp, admin }) {
         <div>
           <p className="eyebrow">Executive report</p>
           <h2 className="hero-title">RR overview</h2>
-          <p>A glance at submissions, pending records, and where every case stands.{avg !== null && <> Delivered cases take <b>{avg.toFixed(1)} days</b> on average from submission to delivery.</>}</p>
         </div>
         <div className="filters">
           <label>Period
