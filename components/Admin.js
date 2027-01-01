@@ -2,7 +2,7 @@
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Dialog, Records, Report, Top, lock } from './Dashboard';
-import { STAGES, show, todayPK } from '../lib/dates';
+import { STAGE_FILTERS, STAGES, isPending, show, todayPK } from '../lib/dates';
 import { readSheet, toCsv } from '../lib/records';
 
 async function send(url, method, body) {
@@ -30,6 +30,7 @@ function Editor({ record, onClose, onSaved }) {
   return (
     <Dialog title={isNew ? 'Add record' : `Edit ${record.rr}`} onClose={close} wide>
       <form onSubmit={(e) => { e.preventDefault(); run(isNew ? 'POST' : 'PUT', r, `${r.rr} saved.`); }}>
+        {isPending(r) && <p className="warn">This record is in Pending Records until a submitted date is entered.</p>}
         <div className="fields">
           <label>RR Number<input required maxLength={80} value={r.rr} onChange={set('rr')} /></label>
           <label>NO<input maxLength={30} value={r.no} onChange={set('no')} placeholder={isNew ? 'Next number' : ''} /></label>
@@ -45,7 +46,7 @@ function Editor({ record, onClose, onSaved }) {
         {odd && <p className="warn">Check the dates: {odd.label.toLowerCase()} is before the step that comes ahead of it. You can still save.</p>}
         <p role="alert" className="error">{error}</p>
         <div className="actions">
-          <button className="solid" disabled={busy}>{busy ? 'Saving' : 'Save record'}</button>
+          <button className="solid" disabled={busy}>{busy ? 'Saving…' : 'Save record'}</button>
           <button type="button" onClick={close}>Close</button>
           {!isNew && !sure && <button type="button" className="danger" onClick={() => setSure(true)}>Delete</button>}
           {sure && <button type="button" className="danger" disabled={busy} onClick={() => run('DELETE', { id: record.id }, `${record.rr} deleted.`)}>Delete {record.rr} for good</button>}
@@ -61,6 +62,7 @@ function Paste({ rows, onClose, onSaved }) {
   const known = useMemo(() => new Set(rows.map((r) => r.rr.toLowerCase())), [rows]);
   const old = records.filter((r) => known.has(r.rr.toLowerCase())).length;
   const sample = records.find((r) => r.submitted);
+  const pendingPaste = records.filter((r) => !r.submitted).length;
   async function save() {
     setBusy(true); setError('');
     const out = await send('/api/import', 'POST', { source, monthFirst });
@@ -70,22 +72,23 @@ function Paste({ rows, onClose, onSaved }) {
   }
   return (
     <Dialog title="Paste from a sheet" onClose={onClose} wide>
-      <p>Copy columns A to H in Google Sheets or Excel and paste them here. Rows with an RR Number that is already saved get updated. Blank cells leave the saved value alone.</p>
+      <p>Copy columns A to H in Google Sheets or Excel and paste them here. Rows with an RR Number that is already saved get updated. Blank cells leave the saved value alone. Rows with no submitted date are saved as Pending Records.</p>
       <textarea rows={7} aria-label="Cells from your sheet" placeholder="NO, RR Number, Date Submitted, Date Printed, Signed Date, Delivered Date, Delivered To, Receiver SIGN" value={source} onChange={(e) => setSource(e.target.value)} />
       <label className="inline">Dates like 03/04/2026 mean
         <select value={monthFirst ? 'm' : 'd'} onChange={(e) => setMonthFirst(e.target.value === 'm')}><option value="d">3 April (day first)</option><option value="m">4 March (month first)</option></select>
       </label>
-      {source.trim() && <p><b>{records.length - old} new, {old} to update{problems.length ? `, ${problems.length} skipped` : ''}.</b>{sample && ` ${sample.rr} reads as submitted on ${show(sample.submitted)}.`}</p>}
+      {source.trim() && <p><b>{records.length - old} new, {old} to update{problems.length ? `, ${problems.length} skipped` : ''}.</b>{sample && ` ${sample.rr} reads as submitted on ${show(sample.submitted)}.`}{pendingPaste > 0 && ` ${pendingPaste} ${pendingPaste === 1 ? 'row has' : 'rows have'} no submitted date and will be Pending Records.`}</p>}
       {problems.length > 0 && <ul className="problems">{problems.slice(0, 50).map((p) => <li key={p}>{p}</li>)}{problems.length > 50 && <li>And {problems.length - 50} more.</li>}</ul>}
       <p role="alert" className="error">{error}</p>
-      <div className="actions"><button className="solid" disabled={busy || !records.length} onClick={save}>{busy ? 'Saving' : `Save ${records.length} record${records.length === 1 ? '' : 's'}`}</button><button onClick={onClose}>Close</button></div>
+      <div className="actions"><button className="solid" disabled={busy || !records.length} onClick={save}>{busy ? 'Saving…' : `Save ${records.length} record${records.length === 1 ? '' : 's'}`}</button><button type="button" onClick={onClose}>Close</button></div>
     </Dialog>
   );
 }
 
-export default function Admin({ rows, whatsapp }) {
+export default function Admin({ rows, whatsapp, readAt }) {
   const router = useRouter(); const [, start] = useTransition();
-  const [view, setView] = useState('records'); const [stage, setStage] = useState(-1);
+  const [view, setView] = useState('records'); const [stage, setStage] = useState('');
+  const [query, setQuery] = useState('');
   const [edit, setEdit] = useState(null); const [paste, setPaste] = useState(false); const [note, setNote] = useState('');
   const saved = (message) => { setEdit(null); setPaste(false); setNote(message); start(() => router.refresh()); };
   function download() {
@@ -96,21 +99,37 @@ export default function Admin({ rows, whatsapp }) {
   }
   return (
     <main className="page">
-      <Top><button onClick={() => setView(view === 'records' ? 'report' : 'records')}>{view === 'records' ? 'View report' : 'Edit records'}</button><button onClick={lock}>Lock</button></Top>
-      {view === 'report' ? <Report rows={rows} whatsapp={whatsapp} /> : (
+      <Top>
+        <button type="button" onClick={() => setView(view === 'records' ? 'report' : 'records')}>{view === 'records' ? 'View report' : 'Edit records'}</button>
+        <button type="button" onClick={lock}>Lock</button>
+      </Top>
+      {view === 'report' ? <Report rows={rows} whatsapp={whatsapp} admin /> : (
         <>
+          <div className="lead compact">
+            <div>
+              <p className="eyebrow">Admin</p>
+              <h2 className="hero-title">Edit records</h2>
+              <p>{rows.length.toLocaleString('en')} record{rows.length === 1 ? '' : 's'} on file. Pending Records have no submitted date.</p>
+            </div>
+          </div>
           <div className="tools">
-            <button className="solid" onClick={() => setEdit(BLANK)}>Add record</button>
-            <button onClick={() => setPaste(true)}>Paste from a sheet</button>
-            <button onClick={download} disabled={!rows.length}>Download backup</button>
-            <label>Show<select value={stage} onChange={(e) => setStage(Number(e.target.value))}><option value={-1}>All stages</option>{STAGES.map((s, i) => <option key={s.key} value={i}>{['Waiting to be printed', 'Waiting for signature', 'Waiting for delivery', 'Delivered'][i]}</option>)}</select></label>
+            <button type="button" className="solid" onClick={() => setEdit(BLANK)}>Add record</button>
+            <button type="button" onClick={() => setPaste(true)}>Paste from a sheet</button>
+            <button type="button" onClick={download} disabled={!rows.length}>Download backup</button>
+            <label>Show
+              <select value={stage} onChange={(e) => setStage(e.target.value)}>
+                <option value="">All stages</option>
+                {STAGE_FILTERS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+              </select>
+            </label>
           </div>
           <p role="status" className="saved">{note}</p>
-          <Records rows={rows} stage={stage} onOpen={setEdit} action="Edit" />
+          <Records rows={rows} stage={stage} query={query} onQuery={setQuery} onOpen={setEdit} action="Edit" />
         </>
       )}
       {edit && <Editor record={edit} onClose={() => setEdit(null)} onSaved={saved} />}
       {paste && <Paste rows={rows} onClose={() => setPaste(false)} onSaved={saved} />}
+      <p className="foot" suppressHydrationWarning>Records read at {new Date(readAt).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })}.</p>
     </main>
   );
 }

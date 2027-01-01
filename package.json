@@ -10,6 +10,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@fontsource/dm-sans": "^6.0.2",
     "@fontsource/hind": "^6.0.0",
     "@fontsource/mr-dafoe": "^6.0.0",
     "@fontsource/rozha-one": "^6.0.0",

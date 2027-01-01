@@ -36,7 +36,7 @@ export default function Home() {
           <label htmlFor="pin">Enter PIN</label>
           <div className="pinrow">
             <input ref={box} id="pin" type="password" inputMode="numeric" autoComplete="off" maxLength={32} value={pin} onChange={(e) => setPin(e.target.value)} />
-            <button className="solid" disabled={busy || !pin}>{busy ? 'Opening' : 'Open'}</button>
+            <button className="solid" disabled={busy || !pin}>{busy ? 'Opening…' : 'Open'}</button>
           </div>
           <p role="alert">{note}</p>
         </form>

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { STAGES, days, show, showMonth, todayPK } from '../lib/dates';
+import { REPORT_STAGES, STAGES, days, show, showMonth, todayPK } from '../lib/dates';
+import { n } from '../lib/report';
 
 function useWidth() {
   const ref = useRef(null); const [w, setW] = useState(0);
@@ -10,46 +11,122 @@ function useWidth() {
   }, []);
   return [ref, w];
 }
-const n = (v) => v.toLocaleString('en');
 const plural = (v, one) => `${n(v)} ${one}${v === 1 ? '' : 's'}`;
 
-/** The road each record travels. Thickness is the share of records that got that far. */
-export function Journey({ counts, stage, onPick }) {
-  const [ref, w] = useWidth(); const h = 190;
-  const total = counts.reduce((a, b) => a + b, 0);
-  const reached = counts.map((_, i) => counts.slice(i).reduce((a, b) => a + b, 0));
-  const xs = STAGES.map((_, i) => ((i + 0.5) * w) / 4);
-  const half = reached.map((v) => (total ? Math.max(v ? 3 : 0, (v / total) * (h / 2 - 4)) : 0));
-  const pts = [[0, half[0]], ...xs.map((x, i) => [x, half[i]]), [w, half[3]]];
-  const line = (f) => pts.map(([x, y], i) => {
-    if (!i) return `M${x},${h / 2 + y * f}`;
-    const [px, py] = pts[i - 1]; const m = (px + x) / 2;
-    return `C${m},${h / 2 + py * f} ${m},${h / 2 + y * f} ${x},${h / 2 + y * f}`;
-  }).join('');
-  const LINES = 34;
+function Empty({ children }) {
+  return <p className="empty">{children}</p>;
+}
+
+/** Four executive KPIs the SDM sees first. */
+export function Kpis({ headline, periodLabel, active, onPick }) {
+  const cards = [
+    { key: 'period', label: 'RRs submitted', value: headline.submittedPeriod, color: '#4B4FC4', hint: periodLabel },
+    { key: 'pending', label: 'RRs pending', value: headline.pending, color: '#8A5A12', hint: 'No submitted date yet' },
+    { key: 'lifetime', label: 'Submitted lifetime', value: headline.submittedLifetime, color: '#0B7A57', hint: 'All records with a submitted date' },
+    { key: 'total', label: 'Total RRs', value: headline.total, color: '#0B4A38', hint: 'Every record on file' },
+  ];
   return (
-    <div className="journey" ref={ref}>
-      <div className="reached">{STAGES.map((s, i) => <div key={s.key}><strong>{n(reached[i])}</strong><span><i style={{ background: s.color }} />{s.label}</span></div>)}</div>
-      {w > 0 && (
-        <svg width={w} height={h} role="img" aria-label={STAGES.map((s, i) => `${s.label}: ${reached[i]}`).join(', ')}>
-          <defs><linearGradient id="road" gradientUnits="userSpaceOnUse" x1="0" x2={w} y1="0" y2="0">{STAGES.map((s, i) => <stop key={s.key} offset={(i + 0.5) / 4} stopColor={s.color} />)}</linearGradient></defs>
-          <g fill="none" stroke="url(#road)" strokeWidth="1.3">{total > 0 && Array.from({ length: LINES }, (_, i) => <path key={i} d={line((i / (LINES - 1)) * 2 - 1)} opacity={i % 2 ? 0.95 : 0.5} />)}</g>
-          {xs.map((x, i) => <line key={i} x1={x} x2={x} y1={h / 2 - half[i]} y2={h / 2 + half[i]} stroke={STAGES[i].color} strokeWidth="3" strokeLinecap="round" />)}
-        </svg>
-      )}
-      <div className="waiting">
-        {['waiting to be printed', 'waiting for signature', 'waiting for delivery', 'complete'].map((t, i) => (
-          <button key={t} aria-pressed={stage === i} style={{ '--c': STAGES[i].color }} onClick={() => onPick(stage === i ? -1 : i)}><b>{n(counts[i])}</b> {t}</button>
-        ))}
-      </div>
+    <div className="kpis exec" role="list">
+      {cards.map((c) => (
+        <button
+          key={c.key}
+          type="button"
+          role="listitem"
+          className="kpi"
+          aria-pressed={active === c.key}
+          style={{ '--c': c.color }}
+          onClick={() => onPick(c.key)}
+        >
+          <span className="kpi-label">{c.label}</span>
+          <strong>{n(c.value)}</strong>
+          <em>{c.hint}</em>
+        </button>
+      ))}
     </div>
+  );
+}
+
+/** Pipeline of current stages, including Pending Records. */
+export function StagePipeline({ counts, total, stage, onPick }) {
+  return (
+    <section className="panel">
+      <h2>RRs across each stage</h2>
+      <p className="panel-lead">Current caseload. Tap a stage to open those cases.</p>
+      {!total ? <Empty>No records yet.</Empty> : (
+        <ol className="pipeline">
+          {REPORT_STAGES.map((s, i) => {
+            const value = counts[s.key] || 0;
+            const share = total ? Math.round((value / total) * 100) : 0;
+            return (
+              <li key={s.key}>
+                <button type="button" aria-pressed={stage === s.key} style={{ '--c': s.color }} onClick={() => onPick(stage === s.key ? '' : s.key)}>
+                  <span className="pipe-step">{i + 1}</span>
+                  <strong>{n(value)}</strong>
+                  <span>{s.label}</span>
+                  <em>{share}%</em>
+                  <i style={{ width: `${Math.max(share, value ? 8 : 0)}%` }} />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** Donut of stage share. */
+export function StageDonut({ counts, total, stage, onPick }) {
+  const r = 58; const c = 2 * Math.PI * r;
+  let walked = 0;
+  const slices = REPORT_STAGES.map((s) => {
+    const value = counts[s.key] || 0;
+    const len = total ? (value / total) * c : 0;
+    const slice = { ...s, value, len, offset: walked };
+    walked += len;
+    return slice;
+  });
+  return (
+    <section className="panel">
+      <h2>Stage share</h2>
+      <p className="panel-lead">How the full caseload is split right now.</p>
+      {!total ? <Empty>No records yet.</Empty> : (
+        <div className="donut-wrap">
+          <svg className="donut" viewBox="0 0 160 160" role="img" aria-label={slices.map((s) => `${s.label}: ${s.value}`).join(', ')}>
+            <circle cx="80" cy="80" r={r} fill="none" stroke="#E7EEE9" strokeWidth="18" />
+            {slices.map((s) => s.len > 0 && (
+              <circle
+                key={s.key}
+                cx="80" cy="80" r={r} fill="none" stroke={s.color} strokeWidth={stage === s.key ? 22 : 18}
+                strokeDasharray={`${s.len} ${c - s.len}`} strokeDashoffset={-s.offset}
+                transform="rotate(-90 80 80)" strokeLinecap="butt"
+                className="donut-slice" onClick={() => onPick(stage === s.key ? '' : s.key)}
+              />
+            ))}
+            <text x="80" y="76" textAnchor="middle" className="donut-total">{n(total)}</text>
+            <text x="80" y="94" textAnchor="middle">records</text>
+          </svg>
+          <ul className="donut-legend">
+            {slices.map((s) => (
+              <li key={s.key}>
+                <button type="button" aria-pressed={stage === s.key} onClick={() => onPick(stage === s.key ? '' : s.key)}>
+                  <i style={{ background: s.color }} />
+                  <span>{s.label}</span>
+                  <b>{n(s.value)}</b>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 
 /** Submitted and delivered per month, or per day when a month is chosen. */
 export function Trend({ rows, month }) {
   const [ref, w] = useWidth(); const [at, setAt] = useState(-1);
-  const h = 240; const L = 34; const T = 12; const B = 26;
+  const h = 240; const L = 36; const T = 12; const B = 28;
   const series = [STAGES[0], STAGES[3]];
   const cut = month ? 10 : 7;
   const tally = {};
@@ -79,17 +156,71 @@ export function Trend({ rows, month }) {
   };
   const p = pts[at];
   return (
-    <section ref={ref}>
-      <h2>Submitted and delivered, by {month ? 'day' : 'month'}</h2>
+    <section className="panel" ref={ref}>
+      <h2>Submissions trend, by {month ? 'day' : 'month'}</h2>
       <p className="legend">{series.map((s) => <span key={s.key}><i style={{ background: s.color }} />{s.label}{p ? <b> {n(p[s.key])}</b> : ''}</span>)}<em aria-live="polite">{p ? name(p.k) : ''}</em></p>
-      {!pts.length ? <p className="empty">No dates to plot yet.</p> : w > 0 && (
+      {!pts.length ? <Empty>No submitted or delivered dates to plot yet.</Empty> : w > 0 && (
         <svg width={w} height={h} tabIndex={0} role="img" aria-label="Line chart of submitted and delivered records. Use the left and right arrow keys to read values." onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(-1)} onKeyDown={key} onBlur={() => setAt(-1)}>
+          <defs>
+            {series.map((s) => (
+              <linearGradient key={s.key} id={`fill-${s.key}`} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor={s.color} stopOpacity="0.22" />
+                <stop offset="100%" stopColor={s.color} stopOpacity="0.02" />
+              </linearGradient>
+            ))}
+          </defs>
           {Array.from({ length: max / step + 1 }, (_, i) => i * step).map((v) => <g key={v}><line x1={L} x2={w} y1={y(v)} y2={y(v)} className="gridline" /><text x={L - 8} y={y(v) + 4} textAnchor="end">{n(v)}</text></g>)}
           {pts.map((q, i) => i % every === 0 && <text key={q.k} x={x(i)} y={h - 6} textAnchor={x(i) > w - 26 ? 'end' : 'middle'}>{month ? Number(q.k.slice(8)) : showMonth(q.k).replace(/ 20/, ' ’')}</text>)}
           {at >= 0 && <line x1={x(at)} x2={x(at)} y1={T} y2={h - B} className="cross" />}
-          {series.map((s) => <g key={s.key}><path d={pts.map((q, i) => `${i ? 'L' : 'M'}${x(i)},${y(q[s.key])}`).join('')} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" />
-            {pts.map((q, i) => (at === i || pts.length === 1) && <circle key={i} cx={x(i)} cy={y(q[s.key])} r="5" fill={s.color} className="dot" />)}</g>)}
+          {series.map((s) => {
+            const line = pts.map((q, i) => `${i ? 'L' : 'M'}${x(i)},${y(q[s.key])}`).join('');
+            const area = `${line} L${x(pts.length - 1)},${y(0)} L${x(0)},${y(0)} Z`;
+            return (
+              <g key={s.key}>
+                {pts.length > 1 && <path d={area} fill={`url(#fill-${s.key})`} />}
+                <path d={line} fill="none" stroke={s.color} strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />
+                {pts.map((q, i) => (at === i || pts.length === 1) && <circle key={i} cx={x(i)} cy={y(q[s.key])} r="5" fill={s.color} className="dot" />)}
+              </g>
+            );
+          })}
         </svg>
+      )}
+    </section>
+  );
+}
+
+/** How long pending cases have been waiting. */
+export function PendingAging({ aging, onOpen }) {
+  const max = Math.max(1, ...aging.buckets.map((b) => b.count));
+  return (
+    <section className="panel">
+      <h2>Aging of pending cases</h2>
+      <p className="panel-lead">
+        {aging.pending.length
+          ? <>{n(aging.pending.length)} pending. {aging.average !== null && <>Average wait <b>{aging.average.toFixed(1)} days</b>. </>}{aging.oldest && <>Oldest: <b>{aging.oldest.record.rr}</b> ({aging.oldest.age} days).</>}</>
+          : 'No pending records in this view.'}
+      </p>
+      {!aging.pending.length ? <Empty>Every record in this view has a submitted date.</Empty> : (
+        <>
+          <ul className="bars">
+            {aging.buckets.map((b) => (
+              <li key={b.key}>
+                <span>{b.label}</span>
+                <b>{n(b.count)}</b>
+                <div><i style={{ width: `${(b.count / max) * 100}%`, background: '#8A5A12' }} /></div>
+              </li>
+            ))}
+          </ul>
+          {aging.unknown > 0 && <p className="note">{n(aging.unknown)} pending {aging.unknown === 1 ? 'record has' : 'records have'} no date to measure age from.</p>}
+          <ul className="age-list">
+            {aging.ages.slice(0, 6).map(({ record, age, since }) => (
+              <li key={record.id}>
+                <button type="button" className="linkish" onClick={() => onOpen(record)}>{record.rr}</button>
+                <span>{age === null ? 'Age unknown' : `${age} day${age === 1 ? '' : 's'}`}{since ? ` · from ${show(since)}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );
@@ -104,7 +235,7 @@ export function Steps({ rows }) {
   });
   const max = Math.max(1, ...steps.map((s) => s.avg || 0));
   return (
-    <section>
+    <section className="panel">
       <h2>Average days for each step</h2>
       <Bars items={steps.map((s) => ({ name: s.label, share: (s.avg || 0) / max, color: s.color, value: s.avg === null ? 'no dates yet' : `${s.avg.toFixed(1)} days` }))} />
     </section>
@@ -115,9 +246,9 @@ export function Receivers({ rows }) {
   rows.forEach((r) => { if (r.delivered && r.to) { const k = r.to.toLowerCase(); (t[k] ||= { name: r.to, count: 0 }).count++; } });
   const top = Object.values(t).sort((a, b) => b.count - a.count).slice(0, 6);
   return (
-    <section>
+    <section className="panel">
       <h2>Who received the most</h2>
-      {top.length ? <Bars items={top.map((r) => ({ name: r.name, share: r.count / top[0].count, color: STAGES[3].color, value: n(r.count) }))} /> : <p className="empty">Nothing delivered yet.</p>}
+      {top.length ? <Bars items={top.map((r) => ({ name: r.name, share: r.count / top[0].count, color: STAGES[3].color, value: n(r.count) }))} /> : <Empty>Nothing delivered yet.</Empty>}
     </section>
   );
 }
@@ -138,16 +269,18 @@ export function Calendar({ rows }) {
   const max = Math.max(1, ...values);
   const shade = (v) => RAMP[v ? Math.max(1, Math.ceil((v / max) * 4)) : 0];
   return (
-    <section>
+    <section className="panel">
       <h2>Deliveries each day, last 26 weeks</h2>
       <p className="legend" aria-live="polite">{pick ? <><b>{plural(count[pick] || 0, 'delivery').replace('deliverys', 'deliveries')}</b><em>{show(pick)}</em></> : <span>{plural(values.reduce((a, b) => a + b, 0), 'record')} delivered. Tap or point at a day to read it.</span>}</p>
-      <div className="cal" onPointerLeave={() => setPick(null)}>
-        {weeks.map((week, w) => (
-          <div key={week[0]}>
-            <small>{(w === 0 ? weeks[1][0].slice(5, 7) === week[0].slice(5, 7) : weeks[w - 1][0].slice(5, 7) !== week[0].slice(5, 7)) ? showMonth(week[0]).slice(0, 3) : ''}</small>
-            {week.map((d) => d <= last ? <i key={d} style={{ background: shade(count[d] || 0) }} onPointerEnter={() => setPick(d)} onPointerDown={() => setPick(d)} /> : <i key={d} />)}
-          </div>
-        ))}
+      <div className="cal-wrap">
+        <div className="cal" onPointerLeave={() => setPick(null)}>
+          {weeks.map((week, w) => (
+            <div key={week[0]}>
+              <small>{(w === 0 ? weeks[1][0].slice(5, 7) === week[0].slice(5, 7) : weeks[w - 1][0].slice(5, 7) !== week[0].slice(5, 7)) ? showMonth(week[0]).slice(0, 3) : ''}</small>
+              {week.map((d) => d <= last ? <i key={d} style={{ background: shade(count[d] || 0) }} onPointerEnter={() => setPick(d)} onPointerDown={() => setPick(d)} /> : <i key={d} />)}
+            </div>
+          ))}
+        </div>
       </div>
       <p className="scale">Fewer {RAMP.map((c) => <i key={c} style={{ background: c }} />)} More</p>
     </section>
