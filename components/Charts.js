@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { REPORT_STAGES, STAGES, days, show, showMonth, todayPK } from '../lib/dates';
+import { LOCATOR, REPORT_STAGES, STAGES, days, show, showMonth, todayPK } from '../lib/dates';
 import { n } from '../lib/report';
 
 function useWidth() {
@@ -17,11 +17,12 @@ function Empty({ children }) {
   return <p className="empty">{children}</p>;
 }
 
-/** Four executive KPIs the SDM sees first. */
+/** Executive KPIs the SDM sees first. */
 export function Kpis({ headline, periodLabel, active, onPick }) {
   const cards = [
     { key: 'period', label: 'RRs submitted', value: headline.submittedPeriod, color: '#4B4FC4', hint: periodLabel },
-    { key: 'pending', label: 'RRs pending', value: headline.pending, color: '#8A5A12', hint: 'No submitted date yet' },
+    { key: 'pending', label: 'RRs pending', value: headline.pending, color: '#8A5A12', hint: 'No submitted or locator date yet' },
+    { key: 'locator', label: 'Pending Locator', value: headline.locator, color: LOCATOR.color, hint: 'Separate locator caseload' },
     { key: 'lifetime', label: 'Submitted lifetime', value: headline.submittedLifetime, color: '#0B7A57', hint: 'All records with a submitted date' },
     { key: 'total', label: 'Total RRs', value: headline.total, color: '#0B4A38', hint: 'Every record on file' },
   ];
@@ -46,12 +47,12 @@ export function Kpis({ headline, periodLabel, active, onPick }) {
   );
 }
 
-/** Pipeline of current stages, including Pending Records. */
+/** Pipeline of current stages, including Pending Records and Pending Locator. */
 export function StagePipeline({ counts, total, stage, onPick }) {
   return (
     <section className="panel">
       <h2>RRs across each stage</h2>
-      <p className="panel-lead">Current caseload. Tap a stage to open those cases.</p>
+      <p className="panel-lead">Current caseload. Pending Locator is a separate list. Tap a stage to open those cases.</p>
       {!total ? <Empty>No records yet.</Empty> : (
         <ol className="pipeline">
           {REPORT_STAGES.map((s, i) => {
@@ -226,10 +227,47 @@ export function PendingAging({ aging, onOpen }) {
   );
 }
 
+/** How long Pending Locator cases have been waiting. */
+export function LocatorAging({ aging, onOpen }) {
+  const max = Math.max(1, ...aging.buckets.map((b) => b.count));
+  return (
+    <section className="panel locator-panel">
+      <h2>Aging of Pending Locator cases</h2>
+      <p className="panel-lead">
+        {aging.pending.length
+          ? <>{n(aging.pending.length)} in Pending Locator. {aging.average !== null && <>Average wait <b>{aging.average.toFixed(1)} days</b>. </>}{aging.oldest && <>Oldest: <b>{aging.oldest.record.rr}</b> ({aging.oldest.age} days).</>}</>
+          : 'No Pending Locator cases in this view.'}
+      </p>
+      {!aging.pending.length ? <p className="empty">No cases are waiting in Pending Locator.</p> : (
+        <>
+          <ul className="bars">
+            {aging.buckets.map((b) => (
+              <li key={b.key}>
+                <span>{b.label}</span>
+                <b>{n(b.count)}</b>
+                <div><i style={{ width: `${(b.count / max) * 100}%`, background: LOCATOR.color }} /></div>
+              </li>
+            ))}
+          </ul>
+          {aging.unknown > 0 && <p className="note">{n(aging.unknown)} Pending Locator {aging.unknown === 1 ? 'record has' : 'records have'} no date to measure age from.</p>}
+          <ul className="age-list">
+            {aging.ages.slice(0, 6).map(({ record, age, since }) => (
+              <li key={record.id}>
+                <button type="button" className="linkish" onClick={() => onOpen(record)}>{record.rr}</button>
+                <span>{age === null ? 'Age unknown' : `${age} day${age === 1 ? '' : 's'}`}{since ? ` · from ${show(since)}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** Average days spent on each step. */
 export function Steps({ rows }) {
-  const steps = [1, 2, 3].map((i) => {
-    const a = STAGES[i - 1]; const b = STAGES[i];
+  const pairs = [[LOCATOR, STAGES[0]], [STAGES[0], STAGES[1]], [STAGES[1], STAGES[2]], [STAGES[2], STAGES[3]]];
+  const steps = pairs.map(([a, b]) => {
     const d = rows.filter((r) => r[a.key] && r[b.key]).map((r) => days(r[a.key], r[b.key])).filter((v) => v >= 0);
     return { label: `${a.label} to ${b.label.toLowerCase()}`, color: b.color, count: d.length, avg: d.length ? d.reduce((s, v) => s + v, 0) / d.length : null };
   });
