@@ -31,7 +31,8 @@ Copy `.env.example` to `.env.local`, fill it in, then:
 ## Good to know
 
 - RR Number is unique. Pasting a row whose RR Number is already saved updates that record. Blank cells keep the saved value; to clear a value, edit the record.
-- A record with no submitted date is in **Pending Records**. Once a submitted date is entered, its stage is the latest step that has a date.
+- A record with no submitted date and no locator date is in **Pending Records**. A record with a locator date and no submitted date is in **Pending Locator**, a separate list that sits after Pending and before Submitted. Once a submitted date is entered, its stage is the latest step that has a date.
+- Existing databases add the locator date column automatically. Old records keep their current stage.
 - After 10 wrong PINs from one internet address, that address waits 15 minutes.
 - Viewer sessions last 12 hours, admin sessions 4 hours. Changing any PIN and redeploying signs everyone out.
 - Press **Download backup** regularly. The file opens in Excel, and its rows can be pasted back in.

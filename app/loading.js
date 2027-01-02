@@ -4,7 +4,7 @@ export default function Loading() {
       <div className="skeleton-brand" />
       <div className="skeleton-line wide" />
       <div className="kpis">
-        {Array.from({ length: 4 }, (_, i) => <div key={i} className="kpi skeleton-card" />)}
+        {Array.from({ length: 5 }, (_, i) => <div key={i} className="kpi skeleton-card" />)}
       </div>
       <p className="empty">Loading records…</p>
     </main>
